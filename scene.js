@@ -12,17 +12,40 @@ for(let [m,file,color,scale] of [[grass,'forrest_ground_01_Diffuse',0x708764,.22
  vec3 pw=(modelMatrix*vec4(position,1.)).xyz;
  vMapUv=(mapTransform*vec3(pw.xz+pw.y*vec2(.71,.2),1.)).xy;`)}
 }
+export const paving=lit(0x958d88,.06,.65,{side:2})
+export const parking=lit(0x777679,.08,.51,{side:2})
+export const meadow=lit(0x8e967c,.01,.89,{side:2})
+for(const [m,id,k] of [[grass,'grass_ground',.195],[meadow,'leafy_grass',.26],[paving,'hexagonal_concrete_paving',.38],[parking,'asphalt_02',.24]]){
+ m.map=photo(id+'_Diffuse',k);m.map.colorSpace=T.SRGBColorSpace
+ m.normalMap=photo(id+'_nor_gl',k)
+ m.normalScale=new T.Vector2(.7,.7)
+ const lawn=m===grass||m===meadow
+ if(m===grass)m.color.set(0xb7c894)
+ m.customProgramCacheKey=()=>lawn?'lawn':'paving'
+ m.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+   vec3 pw=(modelMatrix*vec4(position,1.)).xyz;
+   vMapUv=(mapTransform*vec3(pw.xz,1.)).xy;
+   vNormalMapUv=vMapUv;`)
+  if(lawn)shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   vec2 pl=vMapUv;
+   float t=.5+.24*sin(pl.x*1.72+pl.y*.41)+.23*sin(pl.y*2.7-pl.x*.88);
+   vec3 mixed=texture2D(map,mat2(.31,.41,-.41,.31)*pl).rgb;
+   diffuseColor.rgb=mix(diffuseColor.rgb,mixed*vec3(.62,.85,.39),.37+t*.22)*mix(vec3(.71,.61,.45),vec3(.86,1.14,.72),t);`)
+ }
+}
+const micro=photo('asphalt_02_Rough')
 export function roadMaterial(ref){
- return new T.ShaderMaterial({side:2,uniforms:{clock:{value:0},grit:{value:asphalt},bump:{value:normalMap},powder:{value:powder},poles:{value:Array.from({length:8},()=>new T.Vector3(1e6,0,1e6))},reflection:{value:ref},size:{value:new T.Vector2()},wet:{value:1},frost:{value:0},fog:{value:130},car:{value:V()},dir:{value:V()},stage:{value:1}},vertexShader:`
+ return new T.ShaderMaterial({side:2,uniforms:{clock:{value:0},micro:{value:micro},grit:{value:asphalt},bodyHalf:{value:2.93},beams:{value:1},bump:{value:normalMap},powder:{value:powder},poles:{value:Array.from({length:8},()=>new T.Vector3(1e6,0,1e6))},reflection:{value:ref},size:{value:new T.Vector2()},wet:{value:1},frost:{value:0},fog:{value:130},car:{value:V()},dir:{value:V()},stage:{value:1}},vertexShader:`
  varying vec3 P;
  void main(){P=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}
  `,fragmentShader:`
  varying vec3 P;
- uniform sampler2D grit,reflection,bump,powder;
+ uniform sampler2D grit,reflection,bump,powder,micro;
  uniform vec3 poles[8];
  uniform vec2 size;
  uniform vec3 car,dir;
- uniform float wet,frost,fog,stage,clock;
+ uniform float wet,frost,fog,stage,clock,beams,bodyHalf;
  float hash(vec2 p){return fract(sin(dot(mod(p,512.),vec2(87.21,17.41)))*4315.1);}
  float n(vec2 p){vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
  void main(){
@@ -36,7 +59,9 @@ export function roadMaterial(ref){
  float patchy=sin(p.x*.29+p.y*.13)*sin(p.y*.41-p.x*.07)*.71+.245*sin(.93*p.x-.79*p.y)*cos(.33*p.x+.41*p.y);
  float pool=smoothstep(.26,.64,patchy+.33*(n(p*1.83)-.5)+.53*(v-.46));
  float wetness=max(wet,frost*pool);
- float rough=1.-.94*pool;
+ float textureRoughness=texture2D(micro,st).r;
+ float rough=mix(.41,1.,textureRoughness)*(1.-.94*pool);
+
  vec2 uv=gl_FragCoord.xy/size;uv.y=1.-uv.y;
  uv+=rough*(bumps*vec2(.076,.34)+vec2(.006,.096)*(v-.44));
  uv.y+=.007*(n(p*19.)-.5);
@@ -53,12 +78,12 @@ export function roadMaterial(ref){
  vec3 refl=textureLod(reflection,clamp(uv,.001,.999),.23+rough*2.46).rgb*(.62+fres*.73);
  refl+=vec3(.33,.41,.5)*length(impulse);
  float tooth=clamp(.19+v*1.28+bumps.y*.88+(grit2-.36)*.92,.1,1.9);
- vec3 ground=vec3(.023,.026,.03)*tooth*(1.-pool*wetness*.71);
+ vec3 ground=vec3(.023,.026,.029)*tooth*(.7+.65*textureRoughness)*(1.-pool*wetness*.71);
  ground=mix(ground,vec3(.105,.131,.163)*texture2D(powder,st).r*(.8+v),frost*(1.-pool*.85));
- float shade=1.-.97*(1.-smoothstep(.76,1.52,abs(sd)))*(1.-smoothstep(2.42,3.54,abs(fw)));
+ float shade=1.-.97*(1.-smoothstep(.76,1.52,abs(sd)))*(1.-smoothstep(bodyHalf-.51,bodyHalf+.58,abs(fw)));
  float beam=smoothstep(2.8,6.,fw)*(1.-smoothstep(6.,38.,fw))*(1.-smoothstep(.24,1.17+.24*abs(fw),abs(abs(sd)-.85)));
- ground+=vec3(.126,.112,.087)*beam*tooth;
- ground+=vec3(.37,.009,.002)*exp(-abs(fw+3.12)*1.5-abs(abs(sd)-.78)*2.3)*tooth;
+ ground+=vec3(.126,.112,.087)*beams*beam*tooth;
+ ground+=vec3(.251,.007,.002)*exp(-abs(fw+bodyHalf+.17)*1.5-abs(abs(sd)-.78)*2.3)*tooth;
  vec2 gaze=(p-cameraPosition.xz)/max(.01,dist);
  for(int i=0;i<8;i++){
    vec2 offset=poles[i].xz-p;
@@ -66,6 +91,11 @@ export function roadMaterial(ref){
    float across=dot(offset,vec2(gaze.y,-gaze.x));
    float along=dot(offset,gaze);
    float spec=exp(-abs(across+bumps.x*rough*2.7)*1.24-abs(along)*.155)*smoothstep(-2.,4.,along);
+   vec3 L=normalize(poles[i]-P);
+   vec3 halfRay=normalize(L+normalize(cameraPosition-P));
+   vec3 norm=normalize(vec3(bumps.x*rough*.6+impulse.x,1.,bumps.y*rough*.6+impulse.y));
+   float spark=pow(max(0.,dot(norm,halfRay)),mix(224.,32.,rough));
+   ground+=vec3(1.,.68,.37)*spark*wetness*(1.05+pool*1.7)/(1.+d*.0038);
    ground+=vec3(1.,.51,.207)*(.119*exp(-d*.021)*tooth+spec*wetness*(.38+.66*pool)*(.2+tooth));
  }
  float att=1.-exp(-dist*dist/(fog*fog));
@@ -131,10 +161,15 @@ const leaves=[0,1,2].map(n=>flat(0x8e9ba8,{side:2,alphaTest:.49,map:texture(384,
  c.globalCompositeOperation='destination-over';c.strokeStyle='#211e1a';c.lineWidth=13;c.beginPath();c.moveTo(192,640);c.lineTo(192,441);c.stroke()
 })}))
 export function tree(g,x,y,z,h,k){let m=leaves[k%3];for(let a of [0,pi/2]){let w=h*.46,u=Math.cos(a)*w,v=Math.sin(a)*w;panel(g,m,[[x-u,y,z-v],[x+u,y,z+v],[x+u,y+h,z+v],[x-u,y+h,z-v]])}}
-export function post(g,x,y,z,sign=1,shine=true){
- box(g,metal,x,y+3.85,z,.109,7.7,.109);box(g,metal,x+sign*.82,y+7.61,z,1.79,.084,.093)
- box(g,lamp,x+sign*1.62,y+7.52,z,.76,.092,.29)
- if(shine)glow(g,0xffad5b,x+sign*1.62,y+7.44,z,15,12,.87)
+export function post(g,x,y,z,nx=1,shine=true,nz=0){
+ const yaw=Math.atan2(-nz,nx)
+ box(g,metal,x,y+3.85,z,.109,7.7,.109)
+ box(g,metal,x+nx*.82,y+7.61,z+nz*.82,1.79,.084,.093).rotation.y=yaw
+ box(g,lamp,x+nx*1.62,y+7.52,z+nz*1.62,.76,.092,.29).rotation.y=yaw
+ if(shine){
+  glow(g,0xffaa52,x+nx*1.62,y+7.44,z+nz*1.62,9,7,.64)
+  glow(g,0xffe6c2,x+nx*1.62,y+7.435,z+nz*1.62,3.8,.22,.71)
+ }
 }
 export function station(g,x,y,z){
  box(g,dark,x,y+4.65,z,13,.4,8);box(g,red,x,y+4.76,z,13.12,.119,8.12);box(g,ice,x,y+4.41,z,12.92,.075,7.89)

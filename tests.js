@@ -39,3 +39,22 @@ for(const rate of [44100,48000]){
   assert(Number.isFinite(rms)&&rms>.003&&rms<.85)
  }
 }
+import {elevation,clearance,landGrid} from './terrain.js'
+const dem=new Map()
+for(let i=0;i<2;i++){
+ const a=new Float32Array(65536)
+ for(let k=0;k<a.length;k++)a[k]=(k%256)+256*i+.5
+ dem.set(i+'/0',a)
+}
+for(const t of [2.41,3.98,3.9999,4,4.0001,4.4]){
+ assert(Math.abs(elevation(dem,t,1)-t*64)<1e-5,'DEM seam')
+}
+assert.equal(elevation(dem,11,11),null)
+const gap=clearance([road])
+assert.equal(gap(0,0),-5)
+assert.equal(gap(-7,22),2)
+assert.equal(gap(0,-108),3)
+const {p,ix}=landGrid({x:0,z:0},()=>5,gap,false)
+assert(p.every(Number.isFinite)&&ix.every(i=>i>=0&&i*3<p.length))
+assert.equal(new Set(p.filter((_,i)=>i%3===0)).size**2,p.length/3)
+console.log('DEM interpolation, road clearance and terrain mesh passed')

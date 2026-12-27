@@ -24,7 +24,8 @@ export function night(scene,renderer){
  target.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
  const blur=new T.WebGLRenderTarget(1,1,{depthBuffer:false}),temp=blur.clone()
  const screen=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
- const uniforms={zBuffer:{value:target.depthTexture},viewExtent:{value:new T.Vector2()},viewShift:{value:new T.Vector2()},px:{value:new T.Vector2()},aspect:{value:1},airQuality:{value:.78},src:{value:target.texture},soft:{value:blur.texture},stepSize:{value:new T.Vector2()},time:{value:0},exposure:{value:1}}
+ const lamps=Array.from({length:6},()=>new T.Vector3())
+ const uniforms={lamps:{value:lamps},haze:{value:0},zBuffer:{value:target.depthTexture},viewExtent:{value:new T.Vector2()},viewShift:{value:new T.Vector2()},px:{value:new T.Vector2()},aspect:{value:1},airQuality:{value:.78},src:{value:target.texture},soft:{value:blur.texture},stepSize:{value:new T.Vector2()},time:{value:0},exposure:{value:1}}
  const shader=code=>new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:`varying vec2 p;void main(){p=uv;gl_Position=vec4(position.xy,0.,1.);}`,
  fragmentShader:`uniform sampler2D src,soft;uniform vec2 stepSize;uniform float time,exposure;varying vec2 p;`+code})
  const diffuse=shader(`
@@ -37,7 +38,8 @@ export function night(scene,renderer){
  const develop=shader(`
  uniform sampler2D zBuffer;
  uniform vec2 viewExtent,viewShift,px;
- uniform float aspect,airQuality;
+ uniform float aspect,airQuality,haze;
+ uniform vec3 lamps[6];
  const float clipNear=.024,clipFar=760.;
  float sat(float x){return clamp(x,0.,1.);}
  #define uv0 pScreen
@@ -58,9 +60,31 @@ export function night(scene,renderer){
  vec3 e=texture2D(src,p+vec2(px.x,0.)).rgb,w=texture2D(src,p-vec2(px.x,0.)).rgb;
  float k=smoothstep(.03,.24,length(n-s)+length(e-w));
  c=mix(c,(n+s+e+w)*.25,.25*k);
- c+=air*.45;
+ // Estimate the visible part of each pool of mist along this view ray.
+ if(haze>.001){
+   vec3 surf=at(p),ray=normalize(surf);
+   float path=length(surf);
+   vec3 mist=vec3(0.);
+   for(int i=0;i<6;i++){
+     vec3 q=lamps[i];
+     if(q.z>-.2||q.z< -140.)continue;
+     float along=dot(q,ray);
+     vec3 perp=q-ray*along;
+     float radial=dot(perp,perp);
+     float reach=smoothstep(along-5.,along+5.,path);
+     float distanceFade=1./(1.+along*along*.00029);
+     float hot=exp(-radial*1.1)*reach;
+     vec3 lower=q-vec3(0.,3.2,0.);
+     vec3 cone=lower-ray*dot(lower,ray);
+     float scatter=exp(-dot(cone,cone)*.074)*reach;
+     float streak=exp(-abs(perp.y)*15.-abs(perp.x)*.46)*smoothstep(along-.7,along+.6,path);
+     mist+=distanceFade*vec3(1.,.51,.205)*(.074*scatter+.39*hot+.23*streak);
+   }
+   c+=haze*mist;
+ }
+ c+=air*.39;
  c*=exposure*(1.12-.72*dot(d,d));
- c=max(vec3(.0),c-.003);
+ c=max(vec3(.0),c-.0005);
  c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);
  c=mix(vec3(dot(c,vec3(.24,.66,.1))),c,.925);
  c+=vec3(.002,.003,.004);
@@ -69,13 +93,15 @@ export function night(scene,renderer){
  gl_FragColor.rgb+=.021*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))+fract(time)))-.5);
  }`)
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),diffuse);quad.frustumCulled=false;screen.add(quad)
- return (cam,clock,exposure)=>{
+ return (cam,clock,exposure,poles,haze)=>{
  const w=renderer.domElement.width,h=renderer.domElement.height
  if(w!==target.width||h!==target.height){
   target.setSize(w,h);temp.setSize(Math.ceil(w/4),Math.ceil(h/4));blur.setSize(temp.width,temp.height)
  }
  uniforms.viewExtent.value.set(1/cam.projectionMatrix.elements[0],1/cam.projectionMatrix.elements[5]);uniforms.viewShift.value.set(cam.projectionMatrix.elements[8],cam.projectionMatrix.elements[9]);uniforms.aspect.value=w/h;uniforms.px.value.set(1/w,1/h);uniforms.airQuality.value=w/innerWidth
  renderer.setRenderTarget(target);renderer.render(scene,cam)
+ uniforms.haze.value=haze
+ if(haze)lamps.forEach((v,i)=>v.copy(poles[i]).applyMatrix4(cam.matrixWorldInverse))
  uniforms.time.value=clock;uniforms.exposure.value=exposure
  quad.material=diffuse;uniforms.src.value=target.texture;uniforms.stepSize.value.set(3/w,0)
  renderer.setRenderTarget(temp);renderer.render(screen,eye)

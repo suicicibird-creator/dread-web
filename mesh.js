@@ -25,5 +25,5 @@ export function bake(g){
  for(let i=0;i<(b.index?.count||a.position.count);i++)ix.push(j+(b.index?b.index.getX(i):i));g.remove(o)}
  let b=new T.BufferGeometry();for(let [k,d,r] of [['position',p,3],['normal',n,3],['uv',u,2]])b.setAttribute(k,new T.Float32BufferAttribute(d,r));b.setIndex(ix);mesh(g,b,m)}
 }
-export function dispose(g){g.removeFromParent();g.traverse(o=>{if(o.isMesh&&o.geometry!==cube&&o.geometry!==cyl)o.geometry.dispose();if(o.isSprite)o.material.dispose();if(o.material?.userData?.private){o.material.map?.dispose();o.material.dispose()}})}
+export function dispose(g){g.removeFromParent();g.traverse(o=>{if(o.isMesh&&o.geometry!==cube&&o.geometry!==cyl&&!o.geometry.userData.shared)o.geometry.dispose();if(o.isSprite)o.material.dispose();if(o.material?.userData?.private){o.material.map?.dispose();o.material.dispose()}})}
 

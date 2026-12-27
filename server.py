@@ -83,6 +83,10 @@ def decode(b):
                     points.extend((round(x*4096/extent),round(y*4096/extent)))
     return layers
 class Server(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        if self.path.split('?')[0].endswith(('.js','.css','.html','/')):
+            self.send_header('Cache-Control','no-cache')
+        super().end_headers()
     def do_GET(self):
         path=self.path.split('?')[0]
         if path=='/health':return self.reply(b'dread-web','text/plain')
@@ -99,8 +103,9 @@ class Server(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.log_error('%s',e)
                 return self.send_error(502)
+        if path=='/local-impala.js' and not (ROOT/'local-impala.js').is_file():return self.reply(b'null','application/json')
         if path=='/':path='/index.html'
-        if not re.fullmatch('/[a-zA-Z0-9._-]+',path) or not path.endswith(('.html','.js','.css','.svg','.txt','.jpg')):return self.send_error(404)
+        if not re.fullmatch('/[a-zA-Z0-9._-]+',path) or not path.endswith(('.html','.js','.css','.svg','.txt','.jpg','.hdr')):return self.send_error(404)
         self.path=path
         return super().do_GET()
     def do_HEAD(self): self.send_error(405)
